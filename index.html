@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PEEF Pending Acknowledgments</title>
+
+<style>
+  :root{
+    --bg:#e9edf3;
+    --light:#ffffff;
+    --dark:#cfd6e2;
+    --primary:#4a5bdc;
+    --text:#2f3445;
+  }
+
+  body{
+    font-family:"Segoe UI", Tahoma, sans-serif;
+    font-size:13px;
+    background:var(--bg);
+    margin:0;
+    padding:25px;
+    user-select:none;
+    color:var(--text);
+  }
+
+  h2{
+    text-align:center;
+    margin-bottom:18px;
+    color:var(--primary);
+    letter-spacing:.4px;
+  }
+
+  input{
+    width:50%;
+    padding:12px 14px;
+    margin:0 auto 20px;
+    display:block;
+    border:none;
+    border-radius:14px;
+    background:var(--bg);
+    outline:none;
+    box-shadow:
+      inset 4px 4px 8px var(--dark),
+      inset -4px -4px 8px var(--light);
+  }
+
+  table{
+    width:100%;
+    border-collapse:separate;
+    border-spacing:0;
+    display:none;
+    background:var(--bg);
+    border-radius:16px;
+    overflow:hidden;
+    box-shadow:
+      8px 8px 18px var(--dark),
+      -8px -8px 18px var(--light);
+  }
+
+  th, td{
+    padding:9px 6px;
+    text-align:center;
+  }
+
+  th{
+    font-weight:600;
+    color:var(--primary);
+  }
+
+  tbody tr:hover td{
+    background:#eef1f8;
+  }
+
+  #suggestions{
+    position:absolute;
+    width:50%;
+    margin-left:25%;
+    background:var(--bg);
+    border-radius:14px;
+    display:none;
+    z-index:9999;
+    box-shadow:
+      8px 8px 18px var(--dark),
+      -8px -8px 18px var(--light);
+  }
+
+  #suggestions div{
+    padding:9px 12px;
+    cursor:pointer;
+  }
+
+  #suggestions div:hover{
+    background:#eef1f8;
+  }
+#suggestions div.active{
+  background:#dfe5f7;
+}
+</style>
+</head>
+
+<body oncontextmenu="return false">
+
+<h2>PEEF Pending Acknowledgments</h2>
+
+<input type="text" id="searchInput" placeholder="Type student name or father name here...">
+<div id="suggestions"></div>
+
+<table id="dataTable">
+    <thead>
+        <tr>
+            <th>S</th>
+            <th>PEEF Code</th>
+            <th>Name</th>
+            <th>Father Name</th>
+            <th>Current Institute Address</th>
+            <th>Stipend</th>
+            <th>Installment No.</th>
+            <th>Period From-To</th>
+            <th>Dispatched Date</th>
+            <th>Degree Course</th>
+            <th>Reference Letter No.</th>
+        </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+</table>
+
+<script>
+let data = [];
+
+function parseCSV(text){
+
+    const rows=[];
+    let row=[];
+    let cell="";
+    let insideQuotes=false;
+
+    for(let i=0;i<text.length;i++){
+
+        const c=text[i];
+
+        if(c=='"'){
+
+            if(insideQuotes && text[i+1]=='"'){
+                cell+='"';
+                i++;
+            }else{
+                insideQuotes=!insideQuotes;
+            }
+
+        }
+        else if(c==',' && !insideQuotes){
+
+            row.push(cell.trim());
+            cell="";
+
+        }
+        else if((c=='\n' || c=='\r') && !insideQuotes){
+
+            if(c=='\r' && text[i+1]=='\n') i++;
+
+            row.push(cell.trim());
+
+            if(row.length>1)
+                rows.push(row);
+
+            row=[];
+            cell="";
+
+        }
+        else{
+
+            cell+=c;
+
+        }
+
+    }
+
+    if(cell.length || row.length){
+        row.push(cell.trim());
+        rows.push(row);
+    }
+
+    return rows;
+}
+
+fetch('data.csv')
+.then(response => response.text())
+.then(text => {
+
+    const rows = parseCSV(text);
+
+    for(let i=1;i<rows.length;i++){
+
+        const [
+            serial,
+            peefCode,
+            name,
+            fatherName,
+            instituteAddress,
+            stipend,
+            installmentNo,
+            period,
+            dispatchedDate,
+            degreeCourse,
+            referenceLetterNo
+        ] = rows[i];
+
+        data.push({
+            serial,
+            peefCode,
+            name,
+            fatherName,
+            instituteAddress,
+            stipend,
+            installmentNo,
+            period,
+            dispatchedDate,
+            degreeCourse,
+            referenceLetterNo
+        });
+
+    }
+
+});
+
+const searchInput = document.getElementById('searchInput');
+const suggestions = document.getElementById('suggestions');
+const table = document.getElementById('dataTable');
+const tableBody = document.getElementById('tableBody');
+let currentMatches = [];
+let selectedIndex = -1;
+
+searchInput.addEventListener('input', function () {
+  const query = this.value.toLowerCase().trim();
+  suggestions.innerHTML = '';
+  selectedIndex = -1;
+
+  if (!query) {
+    suggestions.style.display = 'none';
+    table.style.display = 'none';
+    return;
+  }
+
+  currentMatches = data.filter(item =>
+  item.name.toLowerCase().includes(query) ||
+  item.fatherName.toLowerCase().includes(query)
+).slice(0, 8);
+
+  if (!currentMatches.length) {
+    suggestions.style.display = 'none';
+    table.style.display = 'none';
+    return;
+  }
+
+  currentMatches.forEach((item, index) => {
+    const div = document.createElement('div');
+    div.textContent = `${item.name} (Father: ${item.fatherName})`;
+
+    div.onclick = () => showRecord(item);
+
+    div.addEventListener('mouseenter', () => {
+      removeActive();
+      selectedIndex = index;
+      div.classList.add('active');
+    });
+
+    suggestions.appendChild(div);
+  });
+
+  suggestions.style.display = 'block';
+
+  selectedIndex = 0;
+  updateActive(suggestions.querySelectorAll('div'));
+
+});
+
+
+searchInput.addEventListener('keydown', function(e){
+
+  const items = suggestions.querySelectorAll('div');
+
+  if (!items.length) return;
+
+  switch(e.key){
+
+    case 'ArrowDown':
+      e.preventDefault();
+      selectedIndex = (selectedIndex + 1) % items.length;
+      updateActive(items);
+      break;
+
+    case 'ArrowUp':
+      e.preventDefault();
+      selectedIndex = (selectedIndex - 1 + items.length) % items.length;
+      updateActive(items);
+      break;
+
+    case 'Enter':
+      e.preventDefault();
+      if(selectedIndex >= 0){
+        showRecord(currentMatches[selectedIndex]);
+      }
+      break;
+  }
+});
+  
+function updateActive(items){
+  removeActive();
+
+  if (selectedIndex >= 0 && items[selectedIndex]) {
+    items[selectedIndex].classList.add('active');
+  }
+}
+
+function removeActive(){
+  const items = suggestions.querySelectorAll('div');
+  items.forEach(item => item.classList.remove('active'));
+}
+
+function showRecord(item) {
+
+    suggestions.style.display = 'none';
+    searchInput.value = item.name;
+
+    tableBody.innerHTML = `
+        <tr>
+            <td>${item.serial}</td>
+            <td>${item.peefCode}</td>
+            <td>${item.name}</td>
+            <td>${item.fatherName}</td>
+            <td>${item.instituteAddress}</td>
+            <td>${item.stipend}</td>
+            <td>${item.installmentNo}</td>
+            <td>${item.period}</td>
+            <td>${item.dispatchedDate}</td>
+            <td>${item.degreeCourse}</td>
+            <td>${item.referenceLetterNo}</td>
+        </tr>
+    `;
+
+    table.style.display = 'table';
+}
+document.addEventListener('copy', e => e.preventDefault());
+document.addEventListener('selectstart', e => e.preventDefault());
+</script>
+
+</body>
+</html>
